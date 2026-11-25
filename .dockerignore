@@ -1,0 +1,11 @@
+.git
+.github
+.claude
+.vscode
+node_modules
+README.md
+SETUP.md
+netlify.toml
+scripts
+Dockerfile
+.dockerignore
