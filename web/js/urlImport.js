@@ -95,18 +95,42 @@ export async function readDirectDownload(response, onProgress) {
   }
 }
 
+// A browser can stall on a cross-origin request without promptly reporting CORS.
+// Give that attempt a short budget, then continue through our Node.js endpoint.
+export async function fetchDirectFile(url, fetcher, parentSignal, budgetMs = 5000) {
+  const controller = new AbortController();
+  let expired = false;
+  const abort = () => controller.abort(parentSignal.reason);
+  parentSignal.addEventListener("abort", abort, { once: true });
+  if (parentSignal.aborted) abort();
+  const timer = setTimeout(() => { expired = true; controller.abort(); }, budgetMs);
+  try {
+    return await fetcher(url, { credentials: "omit", signal: controller.signal });
+  } catch (error) {
+    if (parentSignal.aborted) throw error;
+    if (expired || error instanceof TypeError) return null;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    // Keep parent cancellation connected while the response body is being read.
+  }
+}
+
 export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress = () => {}) {
   const url = resolveFileUrl(value);
   let response;
   let blob;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 120000);
+  let idleTimeout;
+  const refreshTimeout = () => {
+    clearTimeout(idleTimeout);
+    idleTimeout = setTimeout(() => controller.abort(), 120000);
+  };
+  const progress = (transfer) => { refreshTimeout(); onProgress(transfer); };
+  refreshTimeout();
+  const timeout = setTimeout(() => controller.abort(), 600000);
   try {
-    try {
-      response = await fetcher(url.href, { credentials: "omit", signal: controller.signal });
-    } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
-    }
+    response = await fetchDirectFile(url.href, fetcher, controller.signal);
     if (!response || !response.ok) response = await fetcher(`/api/import?url=${encodeURIComponent(url.href)}&progress=1`, {
       credentials: "omit", signal: controller.signal, headers: { "X-Rich-Speech-Import": "1" },
     });
@@ -116,7 +140,7 @@ export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress =
     }
     if (!response.ok) throw new Error(`The file server returned HTTP ${response.status}. Check that the file is shared publicly.`);
     if (response.headers.get("content-type")?.includes("application/x-ndjson")) {
-      const download = await readLinkedDownload(response, onProgress);
+      const download = await readLinkedDownload(response, progress);
       blob = download.blob;
       response = new Response(null, { headers: {
         "content-type": download.metadata.contentType,
@@ -127,7 +151,7 @@ export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress =
     if (/text\/html|application\/xhtml\+xml/i.test(type)) {
       throw new Error("This link returned a web page instead of a file. Set Drive sharing to Anyone with the link and use a file download link. If running a static server, restart with npm start.");
     }
-    blob ||= await readDirectDownload(response, onProgress);
+    blob ||= await readDirectDownload(response, progress);
     if (!blob.size) throw new Error("The linked file is empty.");
     // Some hosts label their sign-in or download confirmation pages as binary.
     const prefix = await blob.slice(0, 512).text();
@@ -139,6 +163,8 @@ export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress =
     throw err;
   } finally {
     clearTimeout(timeout);
+    clearTimeout(idleTimeout);
+    controller.abort();
   }
   return new File([blob], fileName(response, url, kind), { type: blob.type });
 }

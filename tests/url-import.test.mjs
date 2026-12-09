@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readLinkedDownload, resolveFileUrl, fetchLinkedFile } from '../web/js/urlImport.js';
+import { fetchDirectFile, readLinkedDownload, resolveFileUrl, fetchLinkedFile } from '../web/js/urlImport.js';
 import { configToText, splitOffConfig, textToConfig } from '../web/js/configText.js';
 
 test('normalizes Drive sharing links and preserves resource keys', () => {
@@ -120,4 +120,25 @@ test('direct browser download reports progress without calling a server', async 
   assert.equal(calls,1);
   assert.equal(await file.text(),'hello');
   assert.deepEqual(updates.at(-1),{loaded:5,total:5});
+});
+
+
+test('abandons a stalled direct browser request so the Node.js fallback can run', async () => {
+  const parent = new AbortController();
+  let aborted = false;
+  const result = await fetchDirectFile('https://example.org/audio', (_url, options) => new Promise((_resolve,reject) => {
+    options.signal.addEventListener('abort', () => { aborted = true; reject(new DOMException('Aborted','AbortError')); }, {once:true});
+  }), parent.signal, 5);
+  assert.equal(result,null);
+  assert.equal(aborted,true);
+  assert.equal(parent.signal.aborted,false);
+});
+test('preserves cancellation and real failures in direct browser requests', async () => {
+  const parent = new AbortController();
+  await assert.rejects(fetchDirectFile('https://example.org/audio', async () => { throw new Error('Unexpected failure'); }, parent.signal, 5), /Unexpected failure/);
+  parent.abort();
+  await assert.rejects(fetchDirectFile('https://example.org/audio', async (_url, options) => {
+    assert.equal(options.signal.aborted,true);
+    throw new DOMException('Aborted','AbortError');
+  }, parent.signal, 5), /Aborted/);
 });

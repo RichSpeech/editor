@@ -80,7 +80,8 @@ export function createAppServer({ remote = openRemote, maxBytes = MAX_BYTES } = 
   return http.createServer(async (request, response) => {
     let upstream;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 120000);
+    // Allow long active downloads; requestRemote still enforces a 45s idle limit.
+    const timer = setTimeout(() => controller.abort(), 600000);
     response.on('close', () => controller.abort());
     try {
       const url = new URL(request.url, 'http://localhost');
