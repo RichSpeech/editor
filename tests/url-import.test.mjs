@@ -15,8 +15,8 @@ test('rejects unsafe schemes, embedded credentials, and Drive folders', () => {
 test('downloads a transcript with its original filename and no credentials', async () => {
   const file = await fetchLinkedFile('https://example.org/download', 'transcript', async (url, options) => {
     assert.equal(options.credentials, 'omit');
-    assert.equal(url, '/api/import?url=https%3A%2F%2Fexample.org%2Fdownload&progress=1');
-    assert.equal(options.headers['X-Rich-Speech-Import'], '1');
+    assert.equal(url, 'https://example.org/download');
+    assert.equal(options.headers, undefined);
     assert.ok(options.signal);
     return new Response('1\n00:00:00,000 --> 00:00:01,000\nHello', { headers: { 'content-type': 'text/plain', 'content-disposition': "attachment; filename*=UTF-8''hello%20world.srt" } });
   });
@@ -88,4 +88,36 @@ test('rejects truncated streams and server errors after streaming starts', async
     [{type:'metadata', total:100, contentType:'text/plain'}, {type:'done'}],
     [{type:'error', error:'Download failed'}],
   ]) await assert.rejects(readLinkedDownload(streamedResponse(events), () => {}), /interrupted|Download failed/);
+});
+
+
+test('uses Node.js fallback when CORS blocks a direct browser download', async () => {
+  const calls = [];
+  const progress = [];
+  const file = await fetchLinkedFile('https://example.org/transcript.srt', 'transcript', async (url, options) => {
+    calls.push(url);
+    assert.equal(options.credentials,'omit');
+    if (url.startsWith('https:')) throw new TypeError('CORS blocked');
+    assert.equal(options.headers['X-Rich-Speech-Import'],'1');
+    return streamedResponse([
+      {type:'metadata',total:5,contentType:'text/plain'},
+      {type:'chunk',data:btoa('hello')},{type:'done'},
+    ]);
+  }, (p) => progress.push(p));
+  assert.equal(await file.text(),'hello');
+  assert.equal(calls.length,2);
+  assert.match(calls[1],/^\/api\/import\?url=/);
+  assert.deepEqual(progress.at(-1),{loaded:5,total:5});
+});
+test('direct browser download reports progress without calling a server', async () => {
+  const updates = [];
+  let calls = 0;
+  const file = await fetchLinkedFile('https://example.org/transcript.srt','transcript',async (url) => {
+    calls++;
+    assert.ok(url.startsWith('https://example.org/'));
+    return new Response('hello',{headers:{'content-type':'text/plain','content-length':'5'}});
+  },(p)=>updates.push(p));
+  assert.equal(calls,1);
+  assert.equal(await file.text(),'hello');
+  assert.deepEqual(updates.at(-1),{loaded:5,total:5});
 });

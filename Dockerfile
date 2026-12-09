@@ -1,6 +1,9 @@
-FROM python:3.14-alpine
+FROM node:22-alpine
 WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json package-lock.json ./
 COPY server/ server/
 COPY web/ web/
-EXPOSE 80
-CMD ["python3", "server/serve.py", "--host", "0.0.0.0", "--port", "80"]
+USER node
+EXPOSE 3000
+CMD ["node", "server/serve.mjs", "--host", "0.0.0.0", "--port", "3000"]

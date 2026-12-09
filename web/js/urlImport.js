@@ -1,4 +1,4 @@
-// Remote files are fetched by our same-origin server; credentials are never forwarded.
+// Try browser downloads first, then use the same-origin Node.js endpoint for CORS-blocked hosts.
 export function resolveFileUrl(value) {
   let url;
   try { url = new URL(value.trim()); } catch { throw new Error("Enter a valid HTTP or HTTPS file link."); }
@@ -72,6 +72,29 @@ export async function readLinkedDownload(response, onProgress) {
   }
 }
 
+export async function readDirectDownload(response, onProgress) {
+  const reader = response.body.getReader();
+  const totalHeader = response.headers.get("content-length");
+  const total = totalHeader == null ? null : Number(totalHeader);
+  const chunks = [];
+  let loaded = 0;
+  onProgress({ loaded, total });
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      loaded += value.length;
+      if (loaded > 512 * 1024 * 1024) throw new Error("The file exceeds the 512 MB import limit.");
+      chunks.push(value);
+      onProgress({ loaded, total });
+    }
+    return new Blob(chunks, { type: response.headers.get("content-type") || "" });
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress = () => {}) {
   const url = resolveFileUrl(value);
   let response;
@@ -79,7 +102,12 @@ export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress =
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 120000);
   try {
-    response = await fetcher(`/api/import?url=${encodeURIComponent(url.href)}&progress=1`, {
+    try {
+      response = await fetcher(url.href, { credentials: "omit", signal: controller.signal });
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+    }
+    if (!response || !response.ok) response = await fetcher(`/api/import?url=${encodeURIComponent(url.href)}&progress=1`, {
       credentials: "omit", signal: controller.signal, headers: { "X-Rich-Speech-Import": "1" },
     });
     if (!response.ok && response.headers.get("content-type")?.includes("application/json")) {
@@ -97,9 +125,9 @@ export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress =
     }
     const type = response.headers.get("content-type") || "";
     if (/text\/html|application\/xhtml\+xml/i.test(type)) {
-      throw new Error("This link returned a web page instead of a file. Set Drive sharing to Anyone with the link and use a file download link. If running a static server, restart with python3 server/serve.py.");
+      throw new Error("This link returned a web page instead of a file. Set Drive sharing to Anyone with the link and use a file download link. If running a static server, restart with npm start.");
     }
-    blob ||= await response.blob();
+    blob ||= await readDirectDownload(response, onProgress);
     if (!blob.size) throw new Error("The linked file is empty.");
     // Some hosts label their sign-in or download confirmation pages as binary.
     const prefix = await blob.slice(0, 512).text();
@@ -107,7 +135,7 @@ export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress =
     if (kind === "audio" && /^(?:text\/|application\/(?:json|xml))/i.test(type)) throw new Error("This link does not contain an audio file.");
   } catch (err) {
     if (err.name === "AbortError") throw new Error("The download timed out. Try again or download the file and import it locally.");
-    if (err instanceof TypeError) throw new Error("Could not download this link. Check your connection and sharing permissions. Start the app with python3 server/serve.py to enable link imports.");
+    if (err instanceof TypeError) throw new Error("Could not download this link. Check your connection and sharing permissions. Start the app with npm start to enable link imports.");
     throw err;
   } finally {
     clearTimeout(timeout);

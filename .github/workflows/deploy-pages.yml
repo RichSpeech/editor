@@ -9,7 +9,7 @@ name: Test, version, and deploy
 on:
   push:
     branches: [main]
-    paths: ["web/**", "server/**", "tests/**", "scripts/bump-version.sh", "Dockerfile", ".github/workflows/deploy-pages.yml"]
+    paths: ["web/**", "server/**", "tests/**", "scripts/bump-version.sh", "Dockerfile", "package.json", "package-lock.json", ".github/workflows/deploy-pages.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -24,16 +24,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
       - name: Check JavaScript and import behavior
         run: |
           for file in web/js/*.js; do node --experimental-default-type=module --check "$file"; done
-          node --experimental-default-type=module --test tests/*.test.mjs
+          npm test
       - name: Check download server and release script
         run: |
-          python3 -m unittest discover -s tests -p 'test_*.py'
+          node --check server/serve.mjs
           sh -n scripts/bump-version.sh
           sh scripts/bump-version.sh --report
 

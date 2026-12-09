@@ -29,11 +29,13 @@ file sharing links (`/file/d/…`, `/open?id=…`, or `/uc?id=…`) are accepted
 For Drive, set sharing to **Anyone with the link**. Imports are saved in the
 browser just like local files.
 
-The included Python server downloads linked files through `/api/import`, avoiding
-browser CORS restrictions. No third-party proxy or login credentials are used.
+URL imports first try a direct browser download. If CORS blocks the request,
+the included Node.js server downloads the file through `/api/import`.
+No third-party proxy or login credentials are used.
 Files must be publicly shared; sign-in and Drive confirmation pages still require
 a direct download link or local file import. Imports are limited to 512 MB.
-Static-only hosting supports local files but needs this server for link imports.
+Static-only hosting supports URL imports from hosts that permit browser downloads.
+CORS-blocked hosts need the Node.js fallback; GitHub Pages cannot run that endpoint.
 Both URL and local-file imports show loading progress. Downloads and file reads
 show bytes and percentages when the size is known; decoding, parsing, and saving
 show the current stage.
@@ -176,10 +178,10 @@ each produced it. Import does not act on it: the section is read past.
 
 ## Run locally
 
-Run the included Python 3 server to enable both local-file and URL imports:
+Run the included Node.js 22+ server to enable both local-file and URL imports:
 
 ```bash
-python3 server/serve.py
+npm start
 ```
 
 Then open the URL it prints. (Opening `web/index.html` directly via `file://`
@@ -188,9 +190,10 @@ in some browsers - a real local server is the reliable option.)
 
 ## Deploy to Netlify
 
-The static Netlify configuration below supports local-file imports only. URL imports
-require the Python server (also included in the Docker image); static GitHub Pages
-hosting also cannot run the download endpoint.
+Static hosting supports local files and direct URL imports when the host permits
+browser downloads. CORS-blocked links need the Node.js server (also included in
+the Docker image). GitHub Pages and this static Netlify configuration cannot run
+that fallback endpoint.
 
 Point Netlify at this repo with **publish directory `web`** and no build
 command (a `netlify.toml` at the repo root already sets this, so "New site

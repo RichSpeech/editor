@@ -2,12 +2,12 @@
 
 ## 1. Run it
 
-No package installs are required. Run the included Python 3 server:
+No package installs are required. Run the included Node.js 22+ server:
 
 ```bash
 git clone https://github.com/richspeech/editor.git
 cd editor
-python3 server/serve.py
+npm start
 ```
 
 Open the URL it prints. The app is named **Rich Speech Editor**.
@@ -18,7 +18,7 @@ Upload audio -> **Upload an SRT** (if you already have a transcript) or
 **Continue manually** (runs voice-activity detection in your browser to seed
 segments) -> type RSML into each segment -> **Export SRT**.
 
-Audio and RSML/SRT transcripts can also be imported using the **Import link** fields. Use public direct-file or Google Drive sharing links; the included Python server handles downloads without browser CORS restrictions. Files must be public. If a host requires login or download confirmation, use the file picker.
+Audio and RSML/SRT transcripts can also be imported using the **Import link** fields. Use public direct-file or Google Drive sharing links; JavaScript downloads files directly when possible and falls back to the included Node.js server when CORS blocks the browser. Files must be public. If a host requires login or download confirmation, use the file picker.
 
 Everything is saved in the browser's IndexedDB, so a reload never loses
 progress. There's no account and nothing is uploaded anywhere.
@@ -27,9 +27,10 @@ progress. There's no account and nothing is uploaded anywhere.
 
 ## Deploy to Netlify
 
-The static Netlify configuration below supports local-file imports only. URL imports
-require the Python server (also included in the Docker image); static GitHub Pages
-hosting also cannot run the download endpoint.
+Static hosting supports local files and direct URL imports when the host permits
+browser downloads. CORS-blocked links need the Node.js server (also included in
+the Docker image). GitHub Pages and this static Netlify configuration cannot run
+that fallback endpoint.
 
 1. Push this repo to your own GitHub (or use it directly).
 2. In Netlify: **Add new site -> Import an existing project**, pick the repo.
