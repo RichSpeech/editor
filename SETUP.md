@@ -31,7 +31,7 @@ Upload audio -> **Upload an SRT** (if you already have a transcript) or
 **Continue manually** (runs voice-activity detection in your browser to seed
 segments) -> type RSML into each segment -> **Export SRT**.
 
-Audio and RSML/SRT transcripts can also be imported using the **Import link** fields. Use public direct-file or Google Drive sharing links; JavaScript downloads files directly when possible and falls back to the included Node.js server when CORS blocks the browser. Files must be public. If a host requires login or download confirmation, use the file picker.
+Audio and RSML/SRT transcripts can also be imported using the **Import link** fields. Use public direct-file or Google Drive sharing links; JavaScript downloads files directly when possible and falls back to the included Node.js server when CORS blocks the browser. Files must be public. Google Drive large-file download confirmations are handled automatically. If a host requires login, use a publicly shared file or the file picker.
 
 Everything is saved in the browser's IndexedDB, so a reload never loses
 progress. There's no account and nothing is uploaded anywhere.

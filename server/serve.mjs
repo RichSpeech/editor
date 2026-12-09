@@ -50,8 +50,53 @@ function requestRemote(target, signal) {
   });
 }
 
+const DRIVE_HOSTS = new Set(['drive.google.com', 'docs.google.com', 'drive.usercontent.google.com']);
+function htmlValue(value) {
+  return value.replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi, (entity) => {
+    const named = { '&amp;':'&', '&quot;':'"', '&apos;':"'", '&lt;':'<', '&gt;':'>' };
+    if (named[entity.toLowerCase()]) return named[entity.toLowerCase()];
+    const hex = entity.slice(0, 3).toLowerCase() === '&#x';
+    const code = parseInt(entity.slice(hex ? 3 : 2, -1), hex ? 16 : 10);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+  });
+}
+function attributes(source) {
+  const values = Object.create(null);
+  for (const match of source.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g)) {
+    values[match[1].toLowerCase()] = htmlValue(match[2] ?? match[3] ?? match[4]);
+  }
+  return values;
+}
+
+// Only follow Drive's known download forms, never arbitrary forms or login pages.
+export function driveConfirmationUrl(html, pageUrl) {
+  const page = new URL(pageUrl);
+  if (!DRIVE_HOSTS.has(page.hostname)) return null;
+  let candidate;
+  for (const form of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
+    const attrs = attributes(form[1]);
+    if (attrs.id !== 'download-form' || !attrs.action || (attrs.method || 'get').toLowerCase() !== 'get') continue;
+    candidate = new URL(attrs.action, page);
+    for (const input of form[2].matchAll(/<input\b([^>]*)>/gi)) {
+      const attrs = attributes(input[1]);
+      if (attrs.type?.toLowerCase() === 'hidden' && attrs.name && attrs.value != null) candidate.searchParams.set(attrs.name, attrs.value);
+    }
+    break;
+  }
+  if (!candidate) {
+    const link = html.match(/href=["']([^"']*\/uc\?export=download[^"']*)["']/i);
+    if (link) candidate = new URL(htmlValue(link[1]), page);
+  }
+  if (!candidate || candidate.protocol !== 'https:' || candidate.username || candidate.password || candidate.port ||
+      !DRIVE_HOSTS.has(candidate.hostname) || !['/uc', '/download'].includes(candidate.pathname)) return null;
+  const expectedId = page.searchParams.get('id');
+  if (expectedId && candidate.searchParams.get('id') !== expectedId) return null;
+  return candidate.href;
+}
+
 export async function openRemote(value, signal, resolveHost = lookup, request = requestRemote) {
-  for (let redirects = 0; redirects < 6; redirects++) {
+  let confirmations = 0;
+  for (let redirects = 0; redirects < 10; redirects++) {
     const target = await publicTarget(value, resolveHost);
     const response = await request(target, signal);
     if ([301,302,303,307,308].includes(response.statusCode)) {
@@ -59,6 +104,26 @@ export async function openRemote(value, signal, resolveHost = lookup, request = 
       response.destroy();
       if (!location) throw new Error('The file server returned an invalid redirect.');
       value = new URL(location, target.url).href;
+      continue;
+    }
+    if (response.statusCode === 200 && DRIVE_HOSTS.has(target.url.hostname) &&
+        /text\/html/i.test(response.headers['content-type'] || '') &&
+        !/attachment/i.test(response.headers['content-disposition'] || '')) {
+      let size = 0;
+      const chunks = [];
+      try {
+        for await (const chunk of response) {
+          size += chunk.length;
+          if (size > 256 * 1024) throw new Error('Google Drive returned an oversized confirmation page.');
+          chunks.push(chunk);
+        }
+      } finally { response.destroy(); }
+      const next = driveConfirmationUrl(Buffer.concat(chunks).toString('utf8'), target.url);
+      if (!next || next === target.url.href || confirmations >= 2) {
+        throw new Error('Google Drive did not provide a download. Check sharing permissions, download restrictions, and whether the file has reached its download quota.');
+      }
+      confirmations++;
+      value = next;
       continue;
     }
     return response;

@@ -71,3 +71,47 @@ test('rejects cross-site or unmarked requests and serves app modules as JavaScri
     assert.match(await html.text(),/Rich Speech Editor/);
   });
 });
+
+test('follows Google Drive large-file confirmation to the actual audio download', async () => {
+  const visited = [];
+  const html = `<html><form id="download-form" action="https://drive.usercontent.google.com/download?export=download&amp;confirm=t" method="get">
+    <input value="file123" name="id" type="hidden">
+    <input type="hidden" name="uuid" value="download-token">
+  </form></html>`;
+  const result = await openRemote('https://drive.google.com/uc?export=download&id=file123', undefined, dns, async (target) => {
+    visited.push(target.url);
+    return visited.length === 1 ? remote([html], {'content-type':'text/html'}) : remote(['audio'], {'content-type':'audio/wav'});
+  });
+  assert.equal(visited.length,2);
+  assert.equal(visited[1].hostname,'drive.usercontent.google.com');
+  assert.equal(visited[1].searchParams.get('id'),'file123');
+  assert.equal(visited[1].searchParams.get('confirm'),'t');
+  assert.equal(visited[1].searchParams.get('uuid'),'download-token');
+  assert.equal(result.headers['content-type'],'audio/wav');
+  result.destroy();
+});
+
+test('does not follow arbitrary forms, login pages, or confirmation URLs for another file', async () => {
+  for (const html of [
+    '<form id="download-form" action="http://127.0.0.1/download"><input type="hidden" name="id" value="file123"></form>',
+    '<form id="download-form" action="https://attacker.example/download"><input type="hidden" name="id" value="file123"></form>',
+    '<form id="download-form" action="https://drive.usercontent.google.com/download"><input type="hidden" name="id" value="different"></form>',
+    '<html><form id="login" action="https://accounts.google.com/login"></form></html>',
+  ]) {
+    let calls=0;
+    await assert.rejects(openRemote('https://drive.google.com/uc?id=file123',undefined,dns, async () => {
+      calls++; return remote([html], {'content-type':'text/html'});
+    }), /Google Drive did not provide a download/);
+    assert.equal(calls,1);
+  }
+});
+
+test('bounds confirmation page reads and confirmation loops', async () => {
+  await assert.rejects(openRemote('https://drive.google.com/uc?id=file123',undefined,dns,async()=>remote(['x'.repeat(256*1024+1)],{'content-type':'text/html'})),/oversized confirmation/);
+  let calls=0;
+  await assert.rejects(openRemote('https://drive.google.com/uc?id=file123',undefined,dns, async()=>{
+    calls++;
+    return remote([`<form id="download-form" action="https://drive.usercontent.google.com/download"><input type="hidden" name="id" value="file123"><input type="hidden" name="uuid" value="token${calls}"></form>`], {'content-type':'text/html'});
+  }), /did not provide a download/);
+  assert.equal(calls,3);
+});

@@ -32,8 +32,9 @@ browser just like local files.
 URL imports first try a direct browser download. If CORS blocks the request,
 the included Node.js server downloads the file through `/api/import`.
 No third-party proxy or login credentials are used.
-Files must be publicly shared; sign-in and Drive confirmation pages still require
-a direct download link or local file import. Imports are limited to 512 MB.
+Files must be publicly shared. Google Drive large-file confirmation pages are
+handled automatically. Sign-in requirements, sharing restrictions, and download
+quotas still need to be resolved in Drive. Imports are limited to 512 MB.
 Static-only hosting supports URL imports from hosts that permit browser downloads.
 CORS-blocked hosts need the Node.js fallback; GitHub Pages cannot run that endpoint.
 Both URL and local-file imports show loading progress. Downloads and file reads
