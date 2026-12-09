@@ -30,7 +30,7 @@ test('downloads audio and supplies a name for Drive downloads', async () => {
 });
 test('reports blocked, missing, empty, and HTML downloads', async () => {
   const cases = [
-    [async () => { throw new TypeError('Failed to fetch'); }, /Start the app/],
+    [async () => { throw new TypeError('Failed to fetch'); }, /download service/],
     [async () => new Response('', {status: 403}), /HTTP 403/],
     [async () => new Response(''), /empty/],
     [async () => new Response('<html>sign in</html>', {headers: {'content-type': 'text/html'}}), /web page/],
@@ -141,4 +141,28 @@ test('preserves cancellation and real failures in direct browser requests', asyn
     assert.equal(options.signal.aborted,true);
     throw new DOMException('Aborted','AbortError');
   }, parent.signal, 5), /Aborted/);
+});
+
+
+test('Drive imports go straight to the deployed endpoint without a cross-origin browser attempt', async () => {
+  const calls = [];
+  await fetchLinkedFile('https://drive.google.com/file/d/abc/view', 'audio', async (url) => {
+    calls.push(url);
+    return streamedResponse([{type:'metadata',total:3,contentType:'audio/mpeg',disposition:'attachment; filename="音声.mp3"'},
+      {type:'chunk',data:btoa('abc')},{type:'done'}]);
+  });
+  assert.equal(calls.length,1);
+  assert.match(calls[0],/^\/api\/import/);
+});
+test('retries a dropped deployed download and reports the retry', async () => {
+  let attempts = 0;
+  const updates = [];
+  const file = await fetchLinkedFile('https://drive.google.com/file/d/abc/view','audio',async () => {
+    attempts++;
+    if(attempts===1) return new Response(new ReadableStream({start(c){c.error(new TypeError('Network connection lost'));}}), {headers:{'content-type':'application/x-ndjson'}});
+    return streamedResponse([{type:'metadata',total:3,contentType:'audio/mpeg'}, {type:'chunk',data:btoa('abc')}, {type:'done'}]);
+  }, (p)=>updates.push(p));
+  assert.equal(attempts,2);
+  assert.equal(await file.text(),'abc');
+  assert.ok(updates.some((p)=>p.retrying));
 });

@@ -190,7 +190,7 @@ function wireUrlImport(kind, onFile) {
     const project = state;
     await runImport("Connecting to file server…", async () => {
       const file = await fetchLinkedFile(input.value, kind, fetch, (transfer) => {
-        updateImportProgress("Downloading file…", transfer);
+        updateImportProgress(transfer.retrying ? "Connection interrupted. Retrying download…" : "Downloading file…", transfer);
       });
       // A local import or navigation may have happened while downloading.
       if (state !== project || state.ui.screen !== (kind === "audio" ? "upload" : "setup")) {
@@ -247,7 +247,7 @@ async function loadAudioFile(file) {
   state = newState();
   syncSettingsPanels(); // new project: reset the settings panels to it, not the old one's
   state.audioMeta = { name: file.name, type: file.type, size: file.size, duration: 0 };
-  await importStage(`Reading ${file.name}…`);
+  await importStage("Saving audio in this browser…");
   await setWorkingAudio(file, async (phase, transfer) => {
     if (phase === "decoding") await importStage("Decoding audio…");
     else updateImportProgress("Reading audio…", transfer);

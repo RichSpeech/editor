@@ -50,7 +50,9 @@ export async function runImport(label, task, onError) {
     await importStage(label);
     await task();
   } catch (err) {
-    onError(err);
+    const phase = document.getElementById('import-progress-label').textContent;
+    const failure = new Error(`${phase.replace(/[…\s]+$/, '')}: ${err.message || 'Import failed.'}`, { cause: err });
+    onError(failure);
   } finally {
     panel.hidden = true;
     surfaces.forEach((surface, i) => { surface.inert = previousInert[i]; });

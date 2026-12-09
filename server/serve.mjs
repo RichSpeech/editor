@@ -92,7 +92,7 @@ export function createAppServer({ remote = openRemote, maxBytes = MAX_BYTES } = 
         let info;
         try { info = await stat(path); } catch { return errorJson(response, 404, 'File not found.'); }
         if (!info.isFile()) return errorJson(response, 404, 'File not found.');
-        response.writeHead(200, { 'Content-Type':MIME[extname(path)] || 'application/octet-stream', 'Content-Length':info.size, 'X-Content-Type-Options':'nosniff' });
+        response.writeHead(200, { 'Content-Type':MIME[extname(path)] || 'application/octet-stream', 'Content-Length':info.size, 'Cache-Control':'no-cache', 'X-Content-Type-Options':'nosniff' });
         if (request.method === 'HEAD') return response.end();
         const file = createReadStream(path);
         file.on('error', () => response.destroy());

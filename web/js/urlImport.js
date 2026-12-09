@@ -116,10 +116,59 @@ export async function fetchDirectFile(url, fetcher, parentSignal, budgetMs = 500
   }
 }
 
+async function readDownload(response, progress) {
+  if (!response.ok) {
+    let message = `The download service returned HTTP ${response.status}. Please retry.`;
+    if (response.headers.get("content-type")?.includes("application/json")) {
+      const details = await response.json();
+      message = details.error || message;
+    }
+    const error = new Error(message);
+    error.retryable = response.status >= 500;
+    throw error;
+  }
+  if (response.headers.get("content-type")?.includes("application/x-ndjson")) {
+    const { blob, metadata } = await readLinkedDownload(response, progress);
+    // Keep remote metadata as data; rebuilding a browser Response can reject
+    // non-ASCII filenames even after all file bytes have downloaded.
+    return { blob, response: { headers: { get: (name) => {
+      if (name === "content-type") return metadata.contentType;
+      if (name === "content-disposition") return metadata.disposition;
+      return null;
+    } } } };
+  }
+  if (/text\/html|application\/xhtml\+xml/i.test(response.headers.get("content-type") || "")) {
+    throw new Error("The link returned a web page instead of a file. Check the file's sharing permissions and use a direct file link.");
+  }
+  return { blob: await readDirectDownload(response, progress), response };
+}
+
+export async function fetchServerFile(url, fetcher, signal, progress) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetcher(`/api/import?url=${encodeURIComponent(url.href)}&progress=1`, {
+        credentials: "omit", signal, cache: "no-store", headers: { "X-Rich-Speech-Import": "1" },
+      });
+      return await readDownload(response, progress);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      const retryable = error instanceof TypeError || error.retryable || /interrupted|timed out|terminated/i.test(error.message);
+      if (!retryable) throw error;
+      if (attempt === 0) {
+        progress({ loaded: 0, total: null, retrying: true });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        continue;
+      }
+      if (error instanceof TypeError) {
+        throw new Error("The connection to the site's download service was interrupted. Please retry or check your network connection.");
+      }
+      throw error;
+    }
+  }
+}
+
 export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress = () => {}) {
   const url = resolveFileUrl(value);
-  let response;
-  let blob;
   const controller = new AbortController();
   let idleTimeout;
   const refreshTimeout = () => {
@@ -130,41 +179,33 @@ export async function fetchLinkedFile(value, kind, fetcher = fetch, onProgress =
   refreshTimeout();
   const timeout = setTimeout(() => controller.abort(), 600000);
   try {
-    response = await fetchDirectFile(url.href, fetcher, controller.signal);
-    if (!response || !response.ok) response = await fetcher(`/api/import?url=${encodeURIComponent(url.href)}&progress=1`, {
-      credentials: "omit", signal: controller.signal, headers: { "X-Rich-Speech-Import": "1" },
-    });
-    if (!response.ok && response.headers.get("content-type")?.includes("application/json")) {
-      const details = await response.json();
-      throw new Error(details.error || "Could not download this file.");
+    let download;
+    // Drive does not permit cross-origin browser downloads. Going straight to
+    // our Node.js endpoint avoids browser-dependent stalls and redirect errors.
+    if (url.hostname !== "drive.google.com") {
+      const direct = await fetchDirectFile(url.href, fetcher, controller.signal);
+      if (direct?.ok) {
+        try { download = await readDownload(direct, progress); }
+        catch (error) { if (!(error instanceof TypeError)) throw error; }
+      }
     }
-    if (!response.ok) throw new Error(`The file server returned HTTP ${response.status}. Check that the file is shared publicly.`);
-    if (response.headers.get("content-type")?.includes("application/x-ndjson")) {
-      const download = await readLinkedDownload(response, progress);
-      blob = download.blob;
-      response = new Response(null, { headers: {
-        "content-type": download.metadata.contentType,
-        "content-disposition": download.metadata.disposition,
-      } });
-    }
+    download ||= await fetchServerFile(url, fetcher, controller.signal, progress);
+    const { blob, response } = download;
     const type = response.headers.get("content-type") || "";
     if (/text\/html|application\/xhtml\+xml/i.test(type)) {
-      throw new Error("This link returned a web page instead of a file. Set Drive sharing to Anyone with the link and use a file download link. If running a static server, restart with npm start.");
+      throw new Error("This link returned a web page instead of a file. Set Drive sharing to Anyone with the link and use a file download link.");
     }
-    blob ||= await readDirectDownload(response, progress);
     if (!blob.size) throw new Error("The linked file is empty.");
-    // Some hosts label their sign-in or download confirmation pages as binary.
     const prefix = await blob.slice(0, 512).text();
-    if (/^\s*(?:<!doctype\s+html|<html\b)/i.test(prefix)) throw new Error("This link returned a sign-in or download page. Download the file and import it locally instead.");
+    if (/^\s*(?:<!doctype\s+html|<html\b)/i.test(prefix)) throw new Error("This link returned a sign-in or download page. Check sharing permissions or import the downloaded file.");
     if (kind === "audio" && /^(?:text\/|application\/(?:json|xml))/i.test(type)) throw new Error("This link does not contain an audio file.");
-  } catch (err) {
-    if (err.name === "AbortError") throw new Error("The download timed out. Try again or download the file and import it locally.");
-    if (err instanceof TypeError) throw new Error("Could not download this link. Check your connection and sharing permissions. Start the app with npm start to enable link imports.");
-    throw err;
+    return new File([blob], fileName(response, url, kind), { type: blob.type });
+  } catch (error) {
+    if (controller.signal.aborted || error.name === "AbortError") throw new Error("The download timed out. Please retry; if it keeps failing, download the file and import it locally.");
+    throw error;
   } finally {
     clearTimeout(timeout);
     clearTimeout(idleTimeout);
     controller.abort();
   }
-  return new File([blob], fileName(response, url, kind), { type: blob.type });
 }

@@ -42,7 +42,7 @@ test('progress distinguishes measured transfers from processing and restores con
       assert.equal(duplicateRan, false);
       throw new Error('Read failed');
     }, (err) => errors.push(err.message));
-    assert.deepEqual(errors, ['Read failed']);
+    assert.deepEqual(errors, ['Reading: Read failed']);
     assert.equal(elements.get('import-progress').hidden, true);
     assert.deepEqual(surfaces.map((s) => s.inert), [false,true]);
   } finally { globalThis.document = previous; }
