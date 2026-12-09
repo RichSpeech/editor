@@ -12,6 +12,19 @@ npm start
 
 Open the URL it prints. The app is named **Rich Speech Editor**.
 
+## Docker hosting
+
+The container listens on port **80**, matching the existing reverse proxy.
+Build and run it with:
+
+```bash
+docker build -t rich-speech-editor .
+docker run --rm -p 3000:80 rich-speech-editor
+```
+
+Open http://localhost:3000. Hosting platforms can override `PORT` if needed;
+the server binds to `0.0.0.0` inside the container.
+
 ## 2. Use it
 
 Upload audio -> **Upload an SRT** (if you already have a transcript) or
