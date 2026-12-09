@@ -6,8 +6,28 @@ import { readFile } from "./importProgress.js";
 let _buffer = null;
 let _decoding = null;
 
-function audioCtx() {
+// Preserve a WAV's native rate instead of upsampling long 16 kHz recordings
+// to the device's usual 48 kHz (which triples the decoded audio's memory).
+export function wavSampleRate(arrayBuf) {
+  const view = new DataView(arrayBuf);
+  const tag = (at) => String.fromCharCode(...new Uint8Array(arrayBuf, at, 4));
+  if (view.byteLength < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return undefined;
+  for (let at = 12; at + 8 <= view.byteLength;) {
+    const size = view.getUint32(at + 4, true);
+    if (tag(at) === 'fmt ' && size >= 16 && at + 24 <= view.byteLength) {
+      const rate = view.getUint32(at + 12, true);
+      return rate >= 8000 && rate <= 192000 ? rate : undefined;
+    }
+    at += 8 + size + (size % 2);
+  }
+  return undefined;
+}
+
+function audioCtx(sampleRate) {
   const AC = window.AudioContext || window.webkitAudioContext;
+  if (sampleRate) {
+    try { return new AC({ sampleRate }); } catch { /* Browser/device may not support this rate. */ }
+  }
   return new AC();
 }
 
@@ -17,13 +37,14 @@ export async function loadAudio(blob, onProgress) {
     ? await readFile(blob, "arrayBuffer", (transfer) => onProgress("reading", transfer))
     : await blob.arrayBuffer();
   if (onProgress) await onProgress("decoding");
-  const ctx = audioCtx();
+  const ctx = audioCtx(wavSampleRate(arrayBuf));
   _decoding = new Promise((resolve, reject) => {
     // callback form for the widest browser support
-    ctx.decodeAudioData(arrayBuf.slice(0), (buf) => resolve(buf), (err) => reject(err));
+    // Decoding consumes this buffer; no other caller needs a duplicate copy.
+    ctx.decodeAudioData(arrayBuf, (buf) => resolve(buf), (err) => reject(err));
   });
-  _buffer = await _decoding;
-  try { ctx.close(); } catch {}
+  try { _buffer = await _decoding; }
+  finally { try { await ctx.close(); } catch {} }
   return { duration: _buffer.duration, sampleRate: _buffer.sampleRate };
 }
 
