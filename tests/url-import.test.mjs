@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readLinkedDownload, resolveFileUrl, fetchLinkedFile } from '../web/js/urlImport.js';
+import { configToText, splitOffConfig, textToConfig } from '../web/js/configText.js';
+
+test('normalizes Drive sharing links and preserves resource keys', () => {
+  for (const link of ['https://drive.google.com/file/d/abc_123/view?resourcekey=key', 'https://drive.google.com/open?id=abc_123&resourcekey=key', 'https://drive.google.com/uc?id=abc_123&resourcekey=key']) {
+    assert.equal(resolveFileUrl(link).href, 'https://drive.google.com/uc?export=download&id=abc_123&resourcekey=key');
+  }
+  assert.equal(resolveFileUrl('https://example.org/audio.wav?token=x').href, 'https://example.org/audio.wav?token=x');
+});
+test('rejects unsafe schemes, embedded credentials, and Drive folders', () => {
+  for (const link of ['javascript:alert(1)', 'file:///tmp/a', 'https://user:secret@example.org/a', 'https://drive.google.com/drive/folders/abc', 'not a url']) assert.throws(() => resolveFileUrl(link));
+});
+test('downloads a transcript with its original filename and no credentials', async () => {
+  const file = await fetchLinkedFile('https://example.org/download', 'transcript', async (url, options) => {
+    assert.equal(options.credentials, 'omit');
+    assert.equal(url, '/api/import?url=https%3A%2F%2Fexample.org%2Fdownload&progress=1');
+    assert.equal(options.headers['X-Rich-Speech-Import'], '1');
+    assert.ok(options.signal);
+    return new Response('1\n00:00:00,000 --> 00:00:01,000\nHello', { headers: { 'content-type': 'text/plain', 'content-disposition': "attachment; filename*=UTF-8''hello%20world.srt" } });
+  });
+  assert.equal(file.name, 'hello world.srt');
+  assert.match(await file.text(), /Hello/);
+});
+test('downloads audio and supplies a name for Drive downloads', async () => {
+  const file = await fetchLinkedFile('https://drive.google.com/file/d/abc/view', 'audio', async () => new Response(new Uint8Array([1,2,3]), { headers: { 'content-type': 'audio/wav' } }));
+  assert.equal(file.name, 'linked-audio');
+  assert.equal(file.type, 'audio/wav');
+});
+test('reports blocked, missing, empty, and HTML downloads', async () => {
+  const cases = [
+    [async () => { throw new TypeError('Failed to fetch'); }, /Start the app/],
+    [async () => new Response('', {status: 403}), /HTTP 403/],
+    [async () => new Response(''), /empty/],
+    [async () => new Response('<html>sign in</html>', {headers: {'content-type': 'text/html'}}), /web page/],
+    [async () => new Response('<!doctype html><html>confirm</html>'), /download page/],
+    [async () => new Response('text', {headers: {'content-type': 'text/plain'}}), /audio file/],
+    [async () => { throw new DOMException('aborted', 'AbortError'); }, /timed out/],
+  ];
+  for (const [fetcher, message] of cases) await assert.rejects(fetchLinkedFile('https://example.org/file', 'audio', fetcher), message);
+});
+test('writes the new brand and accepts both old and new RSML config markers', () => {
+  const text = configToText({ versions: { rich_speech_editor: '1.0.9', rsml: '3.3.3' }, speakers: [], tagSets: {} }).join('\n');
+  assert.match(text, /^# Rich Speech Editor config/);
+  assert.match(text, /rich_speech_editor = 1.0.9/);
+  for (const marker of ['# Rich Speech Editor config', '# BhashaCheck config']) {
+    const result = splitOffConfig('transcript\n\n' + text.replace('# Rich Speech Editor config', marker));
+    assert.equal(result.rest, 'transcript\n\n');
+    assert.equal(result.configText, text.replace('# Rich Speech Editor config', marker));
+    assert.deepEqual(textToConfig(result.configText).defaultCodeMixLanguage, null);
+  }
+});
+
+function streamedResponse(events, splitAt = 17) {
+  const encoded = new TextEncoder().encode(events.map((e) => JSON.stringify(e) + '\n').join(''));
+  return new Response(new ReadableStream({ start(controller) {
+    for (let i = 0; i < encoded.length; i += splitAt) controller.enqueue(encoded.slice(i, i + splitAt));
+    controller.close();
+  } }), { headers: { 'content-type': 'application/x-ndjson' } });
+}
+
+test('reports actual byte progress and reconstructs binary chunks across stream boundaries', async () => {
+  const updates = [];
+  const response = streamedResponse([
+    {type:'metadata', total:4, contentType:'audio/wav', disposition:'attachment; filename="sound.wav"'},
+    {type:'chunk', data:btoa(String.fromCharCode(0,255))},
+    {type:'chunk', data:btoa(String.fromCharCode(128,1))},
+    {type:'done'},
+  ]);
+  const file = await fetchLinkedFile('https://example.org/file', 'audio', async () => response, (p) => updates.push(p));
+  assert.equal(file.name, 'sound.wav');
+  assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [0,255,128,1]);
+  assert.deepEqual(updates, [{loaded:0,total:4}, {loaded:2,total:4}, {loaded:4,total:4}]);
+});
+test('shows byte counts without inventing a percentage for unknown sizes', async () => {
+  const updates = [];
+  const {blob} = await readLinkedDownload(streamedResponse([
+    {type:'metadata', total:null, contentType:'text/plain'},
+    {type:'chunk', data:btoa('hello')}, {type:'done'},
+  ]), (p) => updates.push(p));
+  assert.equal(await blob.text(), 'hello');
+  assert.deepEqual(updates.at(-1), {loaded:5,total:null});
+});
+test('rejects truncated streams and server errors after streaming starts', async () => {
+  for (const events of [
+    [{type:'metadata', total:null, contentType:'text/plain'}],
+    [{type:'metadata', total:100, contentType:'text/plain'}, {type:'done'}],
+    [{type:'error', error:'Download failed'}],
+  ]) await assert.rejects(readLinkedDownload(streamedResponse(events), () => {}), /interrupted|Download failed/);
+});

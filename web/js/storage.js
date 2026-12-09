@@ -5,6 +5,7 @@
 // Everything the app needs to survive a reload lives here. A tiny promise
 // wrapper, no external dependency.
 
+// Keep the original storage key so existing browser data survives the rename.
 const DB_NAME = "bhashacheck-v2";
 const DB_VERSION = 1;
 const STATE_STORE = "state";

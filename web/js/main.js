@@ -3,6 +3,8 @@
 // on load. editor.js imports the helpers exported here.
 
 import * as storage from "./storage.js";
+import { fetchLinkedFile } from "./urlImport.js";
+import { runImport, importStage, updateImportProgress, readFile } from "./importProgress.js";
 import { loadPrefs, savePrefs } from "./prefs.js";
 import * as wav from "./wav.js";
 import { parseSRT } from "./srt.js";
@@ -10,7 +12,7 @@ import { mountEditor, unmountEditor } from "./editor.js";
 import { renderRsmlSettings } from "./rsmlSettings.js";
 import { renderCodeMixDefault, renderSpeakerSettings, defaultSpeakerId } from "./speakers.js";
 import { renderInsights } from "./insights.js";
-import { BHASHACHECK_VERSION } from "./version.js";
+import { APP_VERSION } from "./version.js";
 import { RSML_VERSION } from "./rsmlLib.js";
 
 // ---------------------------------------------------------------- state ----
@@ -157,11 +159,11 @@ export async function showScreen(name) {
 
 // ------------------------------------------------------- working audio ----
 
-export async function setWorkingAudio(blob) {
+export async function setWorkingAudio(blob, onProgress) {
   runtime.workingBlob = blob;
   await storage.putAudio("audio", blob);
   try {
-    const info = await wav.loadAudio(blob);
+    const info = await wav.loadAudio(blob, onProgress);
     if (state.audioMeta) state.audioMeta.duration = info.duration;
   } catch (err) {
     console.warn("decodeAudioData failed", err);
@@ -172,7 +174,43 @@ export async function setWorkingAudio(blob) {
 
 // -------------------------------------------------------------- upload ----
 
+function wireUrlImport(kind, onFile) {
+  const form = document.getElementById(`${kind}-url-form`);
+  const input = document.getElementById(`${kind}-url`);
+  const status = document.getElementById(`${kind}-url-status`);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button");
+    if (button.disabled) return;
+    button.disabled = true;
+    input.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    status.dataset.error = "false";
+    status.textContent = "Downloading file…";
+    const project = state;
+    await runImport("Connecting to file server…", async () => {
+      const file = await fetchLinkedFile(input.value, kind, fetch, (transfer) => {
+        updateImportProgress("Downloading file…", transfer);
+      });
+      // A local import or navigation may have happened while downloading.
+      if (state !== project || state.ui.screen !== (kind === "audio" ? "upload" : "setup")) {
+        throw new Error("The project changed during download. Import the link again to use this file.");
+      }
+      await onFile(file);
+      status.textContent = "";
+    }, (err) => {
+      status.dataset.error = "true";
+      status.textContent = err.message || "Could not import this link.";
+    });
+    button.disabled = false;
+    input.disabled = false;
+    form.removeAttribute("aria-busy");
+  });
+}
+
 function wireUpload() {
+  wireUrlImport("audio", loadAudioFile);
+  wireUrlImport("transcript", loadTranscriptFile);
   const drop = document.getElementById("dropzone");
   const audioInput = document.getElementById("audio-input");
   const srtInput = document.getElementById("srt-input");
@@ -200,14 +238,24 @@ function wireUpload() {
   });
 }
 
-async function handleAudioFile(file) {
+const importError = (err) => toast(err.message || "Import failed. Please try again.", "error");
+function handleAudioFile(file) {
+  return runImport(`Reading ${file.name}…`, () => loadAudioFile(file), importError);
+}
+
+async function loadAudioFile(file) {
   state = newState();
   syncSettingsPanels(); // new project: reset the settings panels to it, not the old one's
   state.audioMeta = { name: file.name, type: file.type, size: file.size, duration: 0 };
-  await setWorkingAudio(file);
+  await importStage(`Reading ${file.name}…`);
+  await setWorkingAudio(file, async (phase, transfer) => {
+    if (phase === "decoding") await importStage("Decoding audio…");
+    else updateImportProgress("Reading audio…", transfer);
+  });
+  await importStage("Saving audio and project…");
   await saveNow();
   toast(`Loaded ${file.name}`, "success");
-  showScreen("setup");
+  await showScreen("setup");
 }
 
 // Adds a roster entry at the exact id an imported file's per-cue metadata line
@@ -289,8 +337,14 @@ function applyImportedConfig(config) {
 // An RSML file ends with a config block; its settings and tag set are applied
 // too (see applyImportedConfig() above). A plain SRT has neither that nor
 // per-cue metadata.
-export async function importSrt(srtFile) {
-  const text = await srtFile.text();
+export function importSrt(srtFile) {
+  return runImport(`Reading ${srtFile.name}…`, () => loadTranscriptFile(srtFile), importError);
+}
+
+async function loadTranscriptFile(srtFile) {
+  await importStage(`Reading ${srtFile.name}…`);
+  const text = await readFile(srtFile, "text", (transfer) => updateImportProgress("Reading transcript…", transfer));
+  await importStage("Parsing transcript and settings…");
   const { cues, config } = parseSRT(text);
   if (!cues.length) {
     toast("No cues found in that file.", "error");
@@ -313,9 +367,11 @@ export async function importSrt(srtFile) {
     return { id: segId(), start: c.start, end: c.end, rsml: c.text, speaker: c.meta.primary, verified: c.meta.verified, flagged: c.meta.flagged, note: c.meta.note };
   });
   if (rosterChanged) syncSettingsPanels();
+  await importStage("Saving transcript…");
   await saveNow();
   toast(`Imported ${cues.length} segments${configApplied ? " (plus settings and tag set)" : ""} from ${srtFile.name}`, "success");
-  showScreen("editor");
+  await importStage("Opening editor…");
+  await showScreen("editor");
 }
 
 // Lazy-loaded on first use so a plain SRT-import project never pays for the
@@ -589,18 +645,18 @@ function syncSettingsPanels() {
   });
 }
 
-// Shows the BhashaCheck and RSML versions (version.js / rsmlLib.js - the same
+// Shows the Rich Speech Editor and RSML versions (version.js / rsmlLib.js - the same
 // two an exported .rsml file records in its config): a badge beside the name,
 // with both in its tooltip, and spelled out in Settings -> About, where a touch
 // screen (no hover) can read them too.
 function showVersions() {
   const badge = document.getElementById("app-version");
   if (badge) {
-    badge.textContent = `v${BHASHACHECK_VERSION}`;
-    badge.title = `BhashaCheck ${BHASHACHECK_VERSION} - RSML ${RSML_VERSION}`;
+    badge.textContent = `v${APP_VERSION}`;
+    badge.title = `Rich Speech Editor ${APP_VERSION} - RSML ${RSML_VERSION}`;
   }
   const about = document.getElementById("about-versions");
-  if (about) about.textContent = `BhashaCheck v${BHASHACHECK_VERSION}, using RSML v${RSML_VERSION}.`;
+  if (about) about.textContent = `Rich Speech Editor v${APP_VERSION}, using RSML v${RSML_VERSION}.`;
 }
 
 async function boot() {

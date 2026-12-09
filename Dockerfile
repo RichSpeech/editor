@@ -1,8 +1,6 @@
-FROM nginx:1.27-alpine
-
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY web/ /usr/share/nginx/html/
-
+FROM python:3.14-alpine
+WORKDIR /app
+COPY server/ server/
+COPY web/ web/
 EXPOSE 80
-
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["python3", "server/serve.py", "--host", "0.0.0.0", "--port", "80"]

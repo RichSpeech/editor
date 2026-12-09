@@ -1,4 +1,4 @@
-// BhashaCheck's own version - semantic versioning (MAJOR.MINOR.PATCH):
+// Rich Speech Editor's own version - semantic versioning (MAJOR.MINOR.PATCH):
 //   MAJOR  a change that breaks something people already have: a file format
 //          change older files can't be read under, or a saved-project change
 //          that needs a migration older versions can't cope with
@@ -14,4 +14,4 @@
 // vMAJOR.MINOR.PATCH. So don't touch the patch number yourself. MINOR and MAJOR
 // are yours: set them in this file in your push, and CI keeps your number (and
 // tags it) instead of bumping it again.
-export const BHASHACHECK_VERSION = "1.0.9";
+export const APP_VERSION = "1.1.0";

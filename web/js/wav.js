@@ -1,6 +1,8 @@
 // Decode the working audio once and keep the AudioBuffer in memory, for the
 // waveform and for the client-side VAD pass over the whole clip.
 
+import { readFile } from "./importProgress.js";
+
 let _buffer = null;
 let _decoding = null;
 
@@ -9,9 +11,12 @@ function audioCtx() {
   return new AC();
 }
 
-export async function loadAudio(blob) {
+export async function loadAudio(blob, onProgress) {
   _buffer = null;
-  const arrayBuf = await blob.arrayBuffer();
+  const arrayBuf = onProgress
+    ? await readFile(blob, "arrayBuffer", (transfer) => onProgress("reading", transfer))
+    : await blob.arrayBuffer();
+  if (onProgress) await onProgress("decoding");
   const ctx = audioCtx();
   _decoding = new Promise((resolve, reject) => {
     // callback form for the widest browser support

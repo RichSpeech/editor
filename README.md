@@ -1,6 +1,6 @@
-# BhashaCheck Lite - single-page RSML transcription workbench
+# Rich Speech Editor - single-page RSML transcription workbench
 
-A static, no-login, no-database, no-backend tool: one HTML page. It walks you
+A no-login, no-database transcription tool with a lightweight URL download server. It walks you
 through
 
 **upload audio -> import an RSML/SRT file or run in-browser VAD to seed
@@ -14,12 +14,29 @@ in the browser's IndexedDB, so a reload never loses work.
 web/   the whole app - index.html + ES modules, Bootstrap 5
 ```
 
-There is no server. Everything - waveform, RSML editing, "continue manually"
+The local server serves files and downloads public URLs. Editing - waveform, RSML editing, "continue manually"
 segmentation, RSML/SRT import/export - runs client-side. That last one uses
 [`@ricky0123/vad-web`](https://www.npmjs.com/package/@ricky0123/vad-web) (a
 Silero VAD model running in-browser via ONNX Runtime Web/WASM), loaded from a
 CDN on demand only when you click "Continue manually" - an import-based
 project never downloads it.
+
+## Import from a link
+
+Use **Import link** on the audio screen or the transcript setup screen to download
+an audio file or an RSML/SRT transcript. Direct HTTP/HTTPS links and Google Drive
+file sharing links (`/file/d/…`, `/open?id=…`, or `/uc?id=…`) are accepted.
+For Drive, set sharing to **Anyone with the link**. Imports are saved in the
+browser just like local files.
+
+The included Python server downloads linked files through `/api/import`, avoiding
+browser CORS restrictions. No third-party proxy or login credentials are used.
+Files must be publicly shared; sign-in and Drive confirmation pages still require
+a direct download link or local file import. Imports are limited to 512 MB.
+Static-only hosting supports local files but needs this server for link imports.
+Both URL and local-file imports show loading progress. Downloads and file reads
+show bytes and percentages when the size is known; decoding, parsing, and saving
+show the current stage.
 
 ## File formats
 
@@ -31,12 +48,12 @@ that reads SRT still finds the transcript in it. On top of that it carries:
   only: `primary=1|verified=0|flagged=0|note=` (which speaker, verified,
   flagged, note);
 - a **config block** at the very end of the file - not a cue, no index or
-  timestamps - introduced by a `# BhashaCheck config` comment line:
+  timestamps - introduced by a `# Rich Speech Editor config` comment line:
 
 ```
-# BhashaCheck config
+# Rich Speech Editor config
 [versions]
-bhashacheck = 1.0.1
+rich_speech_editor = 1.0.1
 rsml = 3.3.3
 
 [settings]
@@ -114,16 +131,17 @@ is rendered.
 
 ## Versioning
 
-BhashaCheck uses semantic versioning (`MAJOR.MINOR.PATCH`); the current version
+Rich Speech Editor uses semantic versioning (`MAJOR.MINOR.PATCH`); the current version
 is shown beside the name in the header and under Settings -> About. It is a single
-constant, `BHASHACHECK_VERSION` in `web/js/version.js`, and it **versions itself**:
+constant, `APP_VERSION` in `web/js/version.js`, and it **versions itself**:
 
-- Every push to `main` that changes the app (`web/**`) is versioned by the deploy
+- Every push to `main` that changes the app, download server, tests, Dockerfile,
+  release script, or workflow runs checks and is versioned by the deploy
   workflow (`.github/workflows/deploy-pages.yml`, using `scripts/bump-version.sh`).
   It raises the **patch** number, commits that as `chore(release): vX.Y.Z`, tags it
   `vX.Y.Z`, and then deploys that commit - so the deployed site always shows the
   version it was built from.
-- **Minor and major** are yours to set: edit `BHASHACHECK_VERSION` yourself in your
+- **Minor and major** are yours to set: edit `APP_VERSION` yourself in your
   push (say to `1.1.0`). The workflow sees you changed it, keeps your number, and
   just tags it - it does not bump it again. Don't edit the patch number by hand.
 - Re-running the workflow for a push that was already versioned does nothing
@@ -158,10 +176,10 @@ each produced it. Import does not act on it: the section is read past.
 
 ## Run locally
 
-Any static file server works - it just needs to serve `web/` at its root, e.g.:
+Run the included Python 3 server to enable both local-file and URL imports:
 
 ```bash
-npx serve web
+python3 server/serve.py
 ```
 
 Then open the URL it prints. (Opening `web/index.html` directly via `file://`
@@ -169,6 +187,10 @@ also mostly works, except IndexedDB persistence is unreliable under `file://`
 in some browsers - a real local server is the reliable option.)
 
 ## Deploy to Netlify
+
+The static Netlify configuration below supports local-file imports only. URL imports
+require the Python server (also included in the Docker image); static GitHub Pages
+hosting also cannot run the download endpoint.
 
 Point Netlify at this repo with **publish directory `web`** and no build
 command (a `netlify.toml` at the repo root already sets this, so "New site

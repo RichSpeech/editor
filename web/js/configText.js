@@ -4,9 +4,9 @@
 // can't drift apart. Pure functions, no DOM, so srt.js stays a plain leaf
 // module.
 //
-//   # BhashaCheck config
+//   # Rich Speech Editor config
 //   [versions]
-//   bhashacheck = 1.0.1
+//   rich_speech_editor = 1.0.1
 //   rsml = 3.3.3
 //
 //   [settings]
@@ -28,7 +28,7 @@
 //   hi = Hindi
 //   te = Telugu
 //
-// - `[versions]` says what wrote the file: the BhashaCheck version and the RSML
+// - `[versions]` says what wrote the file: the Rich Speech Editor version and the RSML
 //   version the tags in it were written under. It is information for whoever
 //   reads the file; import does not act on it (and ignores it - see
 //   textToConfig()).
@@ -43,8 +43,8 @@
 // that's empty is still written (`hesitations =`, or an empty section) so an
 // emptied set round-trips as empty rather than as "not mentioned".
 
-export const CONFIG_MARKER = "# BhashaCheck config";
-const CONFIG_MARKER_RE = /^# BhashaCheck config[ \t]*$/gm;
+export const CONFIG_MARKER = "# Rich Speech Editor config";
+const CONFIG_MARKER_RE = /^# (?:Rich Speech Editor|BhashaCheck) config[ \t]*$/gm;
 
 // Which category names exist, and whether each is a list of tag names (lives
 // under `[tags]`) or a code -> description map (its own section). Parsing only
@@ -83,7 +83,7 @@ function kv(key, value) {
 export function configToText(config) {
   const lines = [CONFIG_MARKER];
   if (config.versions) {
-    lines.push("[versions]", kv("bhashacheck", config.versions.bhashacheck || ""), kv("rsml", config.versions.rsml || ""), "");
+    lines.push("[versions]", kv("rich_speech_editor", config.versions.rich_speech_editor || ""), kv("rsml", config.versions.rsml || ""), "");
   }
   lines.push("[settings]", kv("default_code_mixing_language", config.defaultCodeMixLanguage || ""), kv("default_dialect", config.defaultDialect || ""), kv("default_accent", config.defaultAccent || ""), kv("default_domain", config.defaultDomain || ""), "", "[speakers]");
   for (const sp of config.speakers || []) {
@@ -216,7 +216,7 @@ export function textToConfig(text) {
 
     // `[versions]` is deliberately not read: it describes what wrote the file
     // (see the header comment), not anything to apply to the project. Falling
-    // through it here is what keeps its keys ("bhashacheck", "rsml") from ever
+    // through it here is what keeps its version keys from ever
     // being mistaken for a tag set.
     if (section === "versions") continue;
 

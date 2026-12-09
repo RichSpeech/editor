@@ -7,6 +7,7 @@
 // or brand-new project keeps them as they were, rather than resetting to
 // hardcoded defaults or an older project's own stale snapshot of them.
 
+// Keep the original storage key so existing browser data survives the rename.
 const KEY = "bhashacheck-ui-prefs-v1";
 
 // Returns whatever subset of { zoom, speed, fontSize, rsmlRenderMode,

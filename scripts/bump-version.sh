@@ -1,12 +1,12 @@
 #!/bin/sh
-# Automatic BhashaCheck versioning. The deploy workflow runs this on every push
+# Automatic Rich Speech Editor versioning. The deploy workflow runs this on every push
 # to main (see .github/workflows/deploy-pages.yml); it can also be run by hand.
 #
 #   scripts/bump-version.sh [--no-push] [--report] [<sha the push started from>]
 #
 # What it does, in one of two ways:
 #
-#   - Normal push: raises the PATCH number of BHASHACHECK_VERSION in
+#   - Normal push: raises the PATCH number of APP_VERSION in
 #     web/js/version.js (1.0.1 -> 1.0.2), commits that as "chore(release): v1.0.2",
 #     pushes it, and tags that commit v1.0.2.
 #
@@ -42,7 +42,7 @@ BEFORE="${1:-}"
 
 # MAJOR.MINOR.PATCH out of a copy of version.js on stdin ("" if there isn't one).
 version_in() {
-  sed -n 's/^export const BHASHACHECK_VERSION = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)";$/\1/p'
+  sed -n 's/^export const APP_VERSION = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)";$/\1/p'
 }
 
 die() {
@@ -51,7 +51,7 @@ die() {
 }
 
 emit() { # emit <version> <sha>
-  echo "BhashaCheck v$1 at $2"
+  echo "Rich Speech Editor v$1 at $2"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "version=$1" >> "$GITHUB_OUTPUT"
     echo "sha=$2" >> "$GITHUB_OUTPUT"
@@ -60,7 +60,7 @@ emit() { # emit <version> <sha>
 
 [ -f "$FILE" ] || die "$FILE not found - run this from the repository root"
 current=$(version_in < "$FILE")
-[ -n "$current" ] || die "no BHASHACHECK_VERSION = \"X.Y.Z\" found in $FILE"
+[ -n "$current" ] || die "no APP_VERSION = \"X.Y.Z\" found in $FILE"
 
 if [ "$REPORT" = 1 ]; then
   emit "$current" "$(git rev-parse HEAD)"
@@ -112,7 +112,7 @@ else
   next="$major.$minor.$patch"
 
   tmp=$(mktemp)
-  sed "s/^export const BHASHACHECK_VERSION = \".*\";\$/export const BHASHACHECK_VERSION = \"$next\";/" "$FILE" > "$tmp"
+  sed "s/^export const APP_VERSION = \".*\";\$/export const APP_VERSION = \"$next\";/" "$FILE" > "$tmp"
   cat "$tmp" > "$FILE" # not mv: keep the file's mode
   rm -f "$tmp"
   [ "$(version_in < "$FILE")" = "$next" ] || die "failed to write v$next into $FILE"
@@ -141,7 +141,7 @@ target=$(git log -1 --format=%H -- "$FILE")
 if git rev-parse -q --verify "refs/tags/v$next" > /dev/null; then
   echo "tag v$next already exists - leaving it"
 else
-  git tag -a "v$next" -m "BhashaCheck v$next" "$target"
+  git tag -a "v$next" -m "Rich Speech Editor v$next" "$target"
   if [ "$PUSH" = 1 ]; then
     git push -q origin "refs/tags/v$next"
   fi

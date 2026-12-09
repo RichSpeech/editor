@@ -40,6 +40,7 @@ const FALLBACK_VERSION = "3.3.4";
 
 const NPM_LATEST_URL = "https://registry.npmjs.org/rsml/latest";
 const LOOKUP_TIMEOUT_MS = 3000; // never let a slow registry hold the whole app hostage
+// Keep the original storage key so existing browser data survives the rename.
 const LAST_GOOD_KEY = "bhashacheck-rsml-last-good-v1";
 const SEMVER = /^\d+\.\d+\.\d+$/;
 

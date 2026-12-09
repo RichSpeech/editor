@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BhashaCheck - RSML Transcription Workbench</title>
+    <title>Rich Speech Editor</title>
     <link
       href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
       rel="stylesheet"
@@ -21,7 +21,7 @@
       <div class="brand">
         <i class="bi bi-soundwave"></i>
         <div>
-          <strong>BhashaCheck Lite</strong><span id="app-version" class="app-version"></span>
+          <strong>Rich Speech Editor</strong><span id="app-version" class="app-version"></span>
           <div class="tagline">Rich Transcription Editor</div>
         </div>
       </div>
@@ -33,6 +33,12 @@
       </div>
     </header>
 
+    <aside id="import-progress" class="import-progress" role="status" aria-live="polite" tabindex="-1" hidden>
+      <strong id="import-progress-label">Importing…</strong>
+      <progress id="import-progress-bar" max="100" aria-label="Import progress"></progress>
+      <span id="import-progress-detail">Please wait…</span>
+    </aside>
+
     <main>
       <!-- ============================ UPLOAD ============================ -->
       <section id="screen-upload">
@@ -42,6 +48,16 @@
             <div class="dz-title">Drop an audio file here, or click to choose</div>
             <div class="dz-sub">wav, mp3, m4a, flac, ogg</div>
           </div>
+
+          <form id="audio-url-form" class="url-import">
+            <label for="audio-url">Or import audio from a link</label>
+            <div class="url-import-controls">
+              <input id="audio-url" class="form-control" type="url" required placeholder="https://…" aria-describedby="audio-url-help" />
+              <button class="btn btn-primary" type="submit">Import link</button>
+            </div>
+            <p id="audio-url-help" class="muted small">Paste a public Google Drive or direct file link. The file must be shared publicly.</p>
+            <p id="audio-url-status" class="small" role="status" aria-live="polite"></p>
+          </form>
 
           <input type="file" id="audio-input" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.opus,.webm" hidden />
           <input type="file" id="srt-input" accept=".rsml,.srt,text/plain" hidden />
@@ -60,6 +76,16 @@
             <i class="bi bi-filetype-txt"></i>
             <div class="dz-title">Drop an RSML or SRT file here, or click to choose</div>
           </div>
+
+          <form id="transcript-url-form" class="url-import">
+            <label for="transcript-url">Or import transcript from a link</label>
+            <div class="url-import-controls">
+              <input id="transcript-url" class="form-control" type="url" required placeholder="https://…" aria-describedby="transcript-url-help" />
+              <button class="btn btn-primary" type="submit">Import link</button>
+            </div>
+            <p id="transcript-url-help" class="muted small">Paste a public Google Drive or direct file link (.rsml or .srt). The file must be shared publicly.</p>
+            <p id="transcript-url-status" class="small" role="status" aria-live="polite"></p>
+          </form>
 
           <div class="setup-skip">
             <button id="setup-skip-btn" class="btn btn-outline-secondary">Skip</button>
